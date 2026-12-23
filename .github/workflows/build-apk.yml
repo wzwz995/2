@@ -26,7 +26,6 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p extracted
-
           ZIP_FILE=""
           for candidate in ./*.zip; do
             [ -f "$candidate" ] || continue
@@ -38,7 +37,6 @@ jobs:
               echo "跳过无法识别的压缩包：$candidate"
             fi
           done
-
           if [ -n "$ZIP_FILE" ]; then
             echo "使用有效压缩包：$ZIP_FILE"
             unzip -q "$ZIP_FILE" -d extracted
@@ -47,16 +45,13 @@ jobs:
             echo "没有有效 ZIP，尝试直接从仓库文件中查找项目"
             SEARCH_ROOT="."
           fi
-
           PROJECT_FILE=$(find "$SEARCH_ROOT" -type f -name package.json \
             -not -path '*/node_modules/*' -print -quit)
           if [ -z "$PROJECT_FILE" ]; then
             echo "::error::没有找到有效项目 package.json。请上传完整的 OceanTerminus 项目 ZIP。"
-            echo "仓库文件列表："
             find . -maxdepth 3 -type f | sort | head -200
             exit 1
           fi
-
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
           test -f "$PROJECT_DIR/build.mjs"
           test -f "$PROJECT_DIR/app/build.gradle.kts"
@@ -84,12 +79,11 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
-        run: |
-          sdkmanager "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+        with:
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -105,5 +99,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: OceanTerminus-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          path: extracted/**/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
