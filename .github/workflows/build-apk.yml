@@ -1,0 +1,109 @@
+name: Build The Ocean Terminus APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Extract and locate project
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p extracted
+
+          ZIP_FILE=""
+          for candidate in ./*.zip; do
+            [ -f "$candidate" ] || continue
+            echo "检查压缩包：$candidate"
+            if unzip -tq "$candidate" >/dev/null 2>&1; then
+              ZIP_FILE="$candidate"
+              break
+            else
+              echo "跳过无法识别的压缩包：$candidate"
+            fi
+          done
+
+          if [ -n "$ZIP_FILE" ]; then
+            echo "使用有效压缩包：$ZIP_FILE"
+            unzip -q "$ZIP_FILE" -d extracted
+            SEARCH_ROOT="extracted"
+          else
+            echo "没有有效 ZIP，尝试直接从仓库文件中查找项目"
+            SEARCH_ROOT="."
+          fi
+
+          PROJECT_FILE=$(find "$SEARCH_ROOT" -type f -name package.json \
+            -not -path '*/node_modules/*' -print -quit)
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "::error::没有找到有效项目 package.json。请上传完整的 OceanTerminus 项目 ZIP。"
+            echo "仓库文件列表："
+            find . -maxdepth 3 -type f | sort | head -200
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          test -f "$PROJECT_DIR/build.mjs"
+          test -f "$PROJECT_DIR/app/build.gradle.kts"
+          echo "项目目录：$PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Build 3D website
+        run: |
+          cd "$PROJECT_DIR"
+          npm ci
+          npm run build
+          test -s THE_OCEAN_TERMINUS.html
+
+      - name: Prepare Android assets
+        run: |
+          mkdir -p "$PROJECT_DIR/app/src/main/assets"
+          cp "$PROJECT_DIR/THE_OCEAN_TERMINUS.html" \
+             "$PROJECT_DIR/app/src/main/assets/index.html"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Compile APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OceanTerminus-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
